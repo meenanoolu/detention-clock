@@ -2,7 +2,6 @@
   "name": "detention-clock",
   "version": "1.0.0",
   "private": true,
-  "type": "module",
   "description": "Live detention clocks, exposure and dispute packets for logistics teams in Jira, built on Forge, Rovo and Teamwork Graph.",
   "main": "src/index.js",
   "scripts": {
