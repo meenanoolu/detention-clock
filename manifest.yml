@@ -1,0 +1,179 @@
+modules:
+  jira:issuePanel:
+    - key: detention-clock-panel
+      resource: panel
+      resolver:
+        function: resolver
+      render: native
+      title: Detention Clock
+      icon: https://developer.atlassian.com/platform/forge/images/icons/issue-panel-icon.svg
+
+  jira:globalPage:
+    - key: detention-board
+      resource: board
+      resolver:
+        function: resolver
+      render: native
+      title: Detention Board
+
+  rovo:agent:
+    - key: detention-clock-agent
+      name: Detention Clock
+      description: Watches dock time on every load, shows detention exposure in dollars, and drafts evidence-backed dispute letters for carrier invoices.
+      prompt: resource:agent-prompt;prompt.md
+      conversationStarters:
+        - Which loads are accruing detention right now?
+        - How much detention exposure do I have on this work item?
+        - The carrier invoiced $225 for 3 hours. Draft a dispute.
+      actions:
+        - get-detention-exposure
+        - list-at-risk-loads
+        - draft-dispute
+        - log-event
+
+  rovo:mcp:
+    - key: detention-clock-mcp
+      name: Detention Clock
+      tools:
+        - get-detention-exposure
+        - list-at-risk-loads
+        - draft-dispute
+        - log-event
+
+  action:
+    - key: get-detention-exposure
+      name: Get detention exposure
+      function: getDetentionExposure
+      actionVerb: GET
+      description: |
+        Returns the live detention clock for one load tracked on a Jira work item: state, elapsed time,
+        minutes until detention starts, billable minutes, dollar exposure and the evidence timeline.
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: false
+          description: The Jira work item key of the load, for example LOG-12. Leave empty to use the work item on screen.
+    - key: list-at-risk-loads
+      name: List at-risk loads
+      function: listAtRiskLoads
+      actionVerb: GET
+      description: |
+        Lists loads currently accruing detention or close to it, ranked by money at stake, with total exposure.
+      inputs: {}
+    - key: draft-dispute
+      name: Draft detention dispute
+      function: draftDispute
+      actionVerb: CREATE
+      description: |
+        Compares a carrier detention invoice with the recorded gate evidence and drafts a dispute letter
+        with the timeline, the terms applied and the supported amount.
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: false
+          description: The Jira work item key of the load. Leave empty to use the work item on screen.
+        invoiceAmountUsd:
+          title: Invoiced amount
+          type: number
+          required: true
+          description: The detention amount the carrier invoiced, in dollars.
+        invoiceBilledMinutes:
+          title: Invoiced minutes
+          type: number
+          required: false
+          description: The detention minutes the carrier billed, if stated.
+    - key: log-event
+      name: Log a gate event
+      function: logEvent
+      actionVerb: UPDATE
+      description: |
+        Records a gate event on a load: gate_in, dock_in, departed, or carrier_delay (minutes of delay the carrier
+        caused, excluded from the clock). Comments the event on the Jira work item.
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: false
+          description: The Jira work item key of the load. Leave empty to use the work item on screen.
+        type:
+          title: Event type
+          type: string
+          required: true
+          description: One of gate_in, dock_in, departed, carrier_delay.
+        at:
+          title: Time
+          type: string
+          required: false
+          description: ISO 8601 timestamp of the event. Leave empty for now.
+        minutes:
+          title: Minutes
+          type: number
+          required: false
+          description: Only for carrier_delay. Minutes of carrier-caused delay to exclude.
+        note:
+          title: Note
+          type: string
+          required: false
+          description: Short free-text context, for example the gate or the reason.
+
+  webtrigger:
+    - key: ingest-trigger
+      function: ingest
+      urlFormat: v2
+
+  scheduledTrigger:
+    - key: detention-scan
+      function: scan
+      interval: fiveMinute
+
+  function:
+    - key: getDetentionExposure
+      handler: index.getDetentionExposure
+    - key: listAtRiskLoads
+      handler: index.listAtRiskLoads
+    - key: draftDispute
+      handler: index.draftDispute
+    - key: logEvent
+      handler: index.logEvent
+    - key: resolver
+      handler: index.resolver
+    - key: ingest
+      handler: index.ingest
+    - key: scan
+      handler: index.scan
+      timeoutSeconds: 120
+
+resources:
+  - key: agent-prompt
+    path: prompts
+  - key: panel
+    path: src/frontend/panel.jsx
+  - key: board
+    path: src/frontend/board.jsx
+
+permissions:
+  scopes:
+    - storage:app
+    - read:jira-work
+    - write:jira-work
+    - read:jira-user
+    - read:graph:issue:jira
+    - read:graph:issue-comment:jira
+    - read:graph:user:atlassian
+    - read:graph:goal:atlassian
+
+app:
+  runtime:
+    name: nodejs22.x
+  rovo:
+    tag: detclock
+    description: Detention exposure and dispute evidence for logistics teams, inside Jira.
+    keywords:
+      - detention
+      - logistics
+      - freight
+      - dock
+  # forge register writes the real app id here. Do not ship this placeholder.
+  id: ari:cloud:ecosystem::app/REPLACE-ME

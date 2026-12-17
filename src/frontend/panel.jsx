@@ -1,0 +1,109 @@
+import React, { useCallback, useEffect, useState } from "react";
+import ForgeReconciler, {
+  Box, Button, Heading, Inline, Label, SectionMessage, Stack, Strong, Text, TextArea, Textfield,
+} from "@forge/react";
+import { invoke } from "@forge/bridge";
+import { StateLozenge, headline } from "./common.jsx";
+
+const Create = ({ onDone }) => {
+  const [f, setF] = useState({ reference: "", carrier: "", appointmentAt: "" });
+  const [err, setErr] = useState(null);
+  const set = (k) => (e) => setF({ ...f, [k]: e.target.value });
+  const go = async () => {
+    const r = await invoke("createLoad", f);
+    if (r?.error) setErr(r.error); else onDone();
+  };
+  return (
+    <Stack space="space.100">
+      <Text>This work item is not tracked as a load yet.</Text>
+      <Label labelFor="ref">Load or PO reference</Label>
+      <Textfield id="ref" value={f.reference} onChange={set("reference")} />
+      <Label labelFor="carrier">Carrier</Label>
+      <Textfield id="carrier" value={f.carrier} onChange={set("carrier")} />
+      <Label labelFor="appt">Appointment (ISO time, for example 2026-12-10T08:00:00Z)</Label>
+      <Textfield id="appt" value={f.appointmentAt} onChange={set("appointmentAt")} />
+      {err ? <SectionMessage appearance="error"><Text>{err}</Text></SectionMessage> : null}
+      <Button appearance="primary" onClick={go}>Start tracking</Button>
+    </Stack>
+  );
+};
+
+const Dispute = ({ issueKey }) => {
+  const [amount, setAmount] = useState("");
+  const [mins, setMins] = useState("");
+  const [out, setOut] = useState(null);
+  const go = async () => setOut(await invoke("draftDispute", { issueKey, amountUsd: amount, billedMinutes: mins }));
+  return (
+    <Stack space="space.100">
+      <Heading size="small">Check a carrier invoice</Heading>
+      <Inline space="space.100">
+        <Textfield placeholder="Invoiced $" value={amount} onChange={(e) => setAmount(e.target.value)} />
+        <Textfield placeholder="Billed minutes" value={mins} onChange={(e) => setMins(e.target.value)} />
+        <Button onClick={go}>Draft dispute</Button>
+      </Inline>
+      {out?.error ? <SectionMessage appearance="error"><Text>{out.error}</Text></SectionMessage> : null}
+      {out?.letter ? (
+        <Stack space="space.100">
+          <Text><Strong>{out.verdict}</Strong>: supported {out.computed}, invoiced {out.invoiced}, overbilled {out.overbilled}</Text>
+          <TextArea value={out.letter} isReadOnly />
+        </Stack>
+      ) : null}
+    </Stack>
+  );
+};
+
+const App = () => {
+  const [d, setD] = useState(null);
+  const [delay, setDelay] = useState("");
+  const [err, setErr] = useState(null);
+  const load = useCallback(async () => setD(await invoke("getPanel")), []);
+  useEffect(() => {
+    load();
+    const t = setInterval(load, 60000); // keep the clock live while the issue is open
+    return () => clearInterval(t);
+  }, [load]);
+
+  const log = async (type, extra = {}) => {
+    const r = await invoke("logEvent", { type, ...extra });
+    if (r?.error) setErr(r.error); else { setErr(null); load(); }
+  };
+
+  if (!d) return <Text>Loading detention clock...</Text>;
+  if (d.error) return <SectionMessage appearance="error"><Text>{d.error}</Text></SectionMessage>;
+  if (!d.tracked) return <Create onDone={load} />;
+  const e = d.exposure;
+  return (
+    <Stack space="space.150">
+      <Inline space="space.100" alignBlock="center">
+        <StateLozenge state={e.state} />
+        <Heading size="medium">{headline(e)}</Heading>
+      </Inline>
+      <Text>
+        {e.carrier || "No carrier"} · {e.reference || "no reference"} · on clock {e.elapsed}
+        {e.state !== "PENDING" ? ` · ${e.billableMinutes} billable min` : ""}
+      </Text>
+      {e.context?.goals?.length ? <Text>Serves goal: {e.context.goals.map((g) => g.name).join(", ")}</Text> : null}
+      {e.context?.discussedBy?.length ? <Text>Discussed by: {e.context.discussedBy.map((p) => p.name).join(", ")}</Text> : null}
+      {e.context?.notes?.length ? <Text>Some context could not be read: {e.context.notes.join("; ")}</Text> : null}
+      {err ? <SectionMessage appearance="error"><Text>{err}</Text></SectionMessage> : null}
+      {e.state !== "CLOSED" ? (
+        <Inline space="space.100" shouldWrap>
+          <Button onClick={() => log("gate_in")}>Gate in</Button>
+          <Button onClick={() => log("dock_in")}>Docked</Button>
+          <Button appearance="primary" onClick={() => log("departed")}>Departed</Button>
+          <Textfield placeholder="Carrier delay min" value={delay} onChange={(ev) => setDelay(ev.target.value)} />
+          <Button onClick={() => { log("carrier_delay", { minutes: Number(delay), note: "carrier-caused delay" }); setDelay(""); }}>Log carrier delay</Button>
+        </Inline>
+      ) : null}
+      <Box>
+        <Heading size="small">Evidence timeline</Heading>
+        {(e.events || []).length === 0 ? <Text>No events yet.</Text> : (e.events || []).map((ev, i) => (
+          <Text key={i}>{ev.at.replace("T", " ").slice(0, 16)} UTC · {ev.type.replace("_", " ")}{ev.minutes ? ` (${ev.minutes} min)` : ""}{ev.source ? ` · ${ev.source}` : ""}</Text>
+        ))}
+      </Box>
+      <Dispute issueKey={d.issueKey} />
+    </Stack>
+  );
+};
+
+ForgeReconciler.render(<React.StrictMode><App /></React.StrictMode>);
