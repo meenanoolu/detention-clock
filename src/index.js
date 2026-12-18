@@ -4,6 +4,7 @@ import { makeCore, UserError } from "./core.js";
 import { store } from "./store.js";
 import { jira } from "./jira.js";
 import { workItemContext } from "./twg.js";
+import { makeIngest } from "./ingest.js";
 
 const core = makeCore({ store, jira, twg: async (issueId) => {
   const cloudId = currentCloudId;
@@ -33,6 +34,8 @@ export const getDetentionExposure = guard("get-detention-exposure", (p) => core.
 export const listAtRiskLoads = guard("list-at-risk-loads", () => core.listAtRisk());
 export const draftDispute = guard("draft-dispute", (p) =>
   core.draftDispute(keyOf(p), { amountUsd: p.invoiceAmountUsd, billedMinutes: p.invoiceBilledMinutes }));
+export const recordDisputeOutcome = guard("record-dispute-outcome", (p) =>
+  core.recordDisputeOutcome(keyOf(p), { settledAmountUsd: p.settledAmountUsd }));
 export const logEvent = guard("log-event", (p) =>
   core.logEvent(keyOf(p), { type: p.type, at: p.at, note: p.note, minutes: p.minutes }, actorOf(p)));
 
@@ -50,41 +53,19 @@ definitions.define("logEvent", guard("panel-log", (req) => { const p = fromReq(r
 definitions.define("draftDispute", guard("panel-dispute", (req) => { const p = fromReq(req); return core.draftDispute(keyOf(p), { amountUsd: p.amountUsd, billedMinutes: p.billedMinutes }); }));
 definitions.define("getBoard", guard("board", () => core.listAtRisk()));
 definitions.define("seedDemo", guard("seed", () => core.seedDemo()));
-definitions.define("saveTerms", guard("terms", async (req) => {
-  const p = req.payload || {};
-  await store.saveTerms(p.carrier || "_default", { freeMinutes: p.freeMinutes, ratePerHour: p.ratePerHour, incrementMinutes: p.incrementMinutes, capUsd: p.capUsd, startRule: p.startRule });
-  return { ok: true };
-}));
+definitions.define("saveTerms", guard("terms", (req) => { const p = req.payload || {}; return core.saveTerms(p.carrier, p); }));
+definitions.define("recordOutcome", guard("panel-outcome", (req) => { const p = fromReq(req); return core.recordDisputeOutcome(keyOf(p), { settledAmountUsd: p.settledAmountUsd }); }));
 definitions.define("getSetup", guard("setup", async () => {
   let token = await store.getConfig("ingestToken");
   if (!token) { token = crypto.randomUUID(); await store.setConfig("ingestToken", token); }
   let url = null;
   try { url = await webTrigger.getUrl("ingest-trigger"); } catch { /* not available in this context */ }
-  return { token, url, terms: await store.getTerms("_default") };
+  return { token, url, terms: await store.getTerms("_default"), termsList: await core.listTerms() };
 }));
 export const resolver = definitions.getDefinitions();
 
 // Web trigger: a yard system or TMS posts gate events. Bearer token required.
-const header = (h, name) => {
-  for (const k of Object.keys(h || {})) if (k.toLowerCase() === name) return [].concat(h[k])[0];
-  return "";
-};
-const reply = (statusCode, body) => ({ statusCode, headers: { "Content-Type": ["application/json"] }, body: JSON.stringify(body) });
-export const ingest = async (req) => {
-  try {
-    const token = await store.getConfig("ingestToken");
-    const auth = String(header(req.headers, "authorization")).replace(/^Bearer\s+/i, "");
-    if (!token || auth !== token) return reply(401, { error: "unauthorized" });
-    let body;
-    try { body = JSON.parse(req.body || "{}"); } catch { return reply(400, { error: "body must be JSON" }); }
-    const r = await core.ingest(body);
-    return reply(200, { ok: true, state: r.state, exposure: r.exposure, duplicate: !!r.duplicate });
-  } catch (e) {
-    if (e instanceof UserError) return reply(422, { error: e.message });
-    console.error(JSON.stringify({ action: "ingest", error: String(e?.message || e) }));
-    return reply(500, { error: "internal error" });
-  }
-};
+export const ingest = makeIngest({ store, core });
 
 // Scheduled scan
 export const scan = async () => {

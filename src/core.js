@@ -1,5 +1,5 @@
 // Detention Clock application logic. Dependencies are injected so every path is testable without Forge.
-import { compute, applyEvent, disputeLetter, rankLoads, normalizeTerms, usd, hm, DEFAULT_TERMS } from "./engine.js";
+import { compute, applyEvent, disputeLetter, rankLoads, normalizeTerms, validateTerms, usd, hm, DEFAULT_TERMS } from "./engine.js";
 
 export const RISK_LABEL = "detention-risk";
 const SEVERITY = { PENDING: 0, ON_CLOCK: 0, FREE_TIME_ENDING: 1, ACCRUING: 2, CLOSED: 0 };
@@ -90,7 +90,17 @@ export function makeCore({ store, jira, twg, now = () => new Date() }) {
     const shown = includeAll ? items : items.filter((i) => ["ACCRUING", "FREE_TIME_ENDING", "ON_CLOCK"].includes(i.result.state));
     const ranked = rankLoads(shown);
     const accruing = items.filter((i) => i.result.state === "ACCRUING");
+    const disputes = loads.map((l) => l.dispute).filter(Boolean);
+    const open = disputes.filter((d) => d.status === "OPEN");
+    const resolved = disputes.filter((d) => d.status === "RESOLVED");
+    const sum = (a, k) => a.reduce((t, d) => t + (d[k] || 0), 0);
     return {
+      openDisputeCount: open.length,
+      openDisputeCents: sum(open, "overbilledCents"),
+      openDisputeTotal: usd(sum(open, "overbilledCents")),
+      resolvedDisputeCount: resolved.length,
+      recoveredCents: sum(resolved, "recoveredCents"),
+      recoveredTotal: usd(sum(resolved, "recoveredCents")),
       totalExposure: usd(accruing.reduce((s, i) => s + i.result.amountCents, 0)),
       totalExposureCents: accruing.reduce((s, i) => s + i.result.amountCents, 0),
       accruingCount: accruing.length,
@@ -105,6 +115,19 @@ export function makeCore({ store, jira, twg, now = () => new Date() }) {
     if (!Number.isFinite(amountUsd) || amountUsd < 0) throw new UserError("Provide the invoiced detention amount in dollars, for example 225.");
     const billedMinutes = Number(invoice?.billedMinutes) || 0;
     const { letter, analysis } = disputeLetter(load, await termsFor(load), { amountUsd, billedMinutes }, now());
+    // Remember the dispute so the ledger can track it to recovery. A resolved dispute is never reopened.
+    if (analysis.overbilledCents > 0 && load.dispute?.status !== "RESOLVED") {
+      await store.saveLoad({
+        ...load,
+        dispute: {
+          status: "OPEN",
+          invoicedCents: analysis.invoicedCents,
+          supportedCents: analysis.computedCents,
+          overbilledCents: analysis.overbilledCents,
+          openedAt: load.dispute?.openedAt || now().toISOString(),
+        },
+      });
+    }
     return {
       issueKey: load.id,
       verdict: analysis.verdict,
@@ -114,6 +137,41 @@ export function makeCore({ store, jira, twg, now = () => new Date() }) {
       findings: analysis.findings,
       letter,
     };
+  }
+
+  async function recordDisputeOutcome(issueKey, o = {}) {
+    const load = await mustLoad(issueKey);
+    if (load.dispute?.status !== "OPEN") throw new UserError(`${load.id} has no open dispute. Draft a dispute for it first.`);
+    const settled = Number(o.settledAmountUsd);
+    if (o.settledAmountUsd === "" || o.settledAmountUsd == null || !Number.isFinite(settled) || settled < 0) {
+      throw new UserError("Provide the final amount the carrier agreed to, in dollars. Use 0 if the invoice was withdrawn.");
+    }
+    const settledCents = Math.round(settled * 100);
+    const d = load.dispute;
+    if (settledCents > d.invoicedCents) throw new UserError(`The settled amount cannot exceed the invoiced ${usd(d.invoicedCents)}.`);
+    const recoveredCents = d.invoicedCents - settledCents;
+    const dispute = { ...d, status: "RESOLVED", settledCents, recoveredCents, resolvedAt: now().toISOString() };
+    await store.saveLoad({ ...load, dispute });
+    if (real(load)) {
+      await jira.comment(load.id, `Detention Clock: dispute resolved. Invoiced ${usd(d.invoicedCents)}, settled ${usd(settledCents)}, recovered ${usd(recoveredCents)}.`).catch(() => {});
+    }
+    return { issueKey: load.id, invoiced: usd(d.invoicedCents), settled: usd(settledCents), recovered: usd(recoveredCents), recoveredCents };
+  }
+
+  async function saveTerms(carrier, input) {
+    let terms;
+    try {
+      terms = validateTerms(input);
+    } catch (e) {
+      throw new UserError(e.message);
+    }
+    const name = String(carrier || "").trim() || "_default";
+    await store.saveTerms(name, { ...terms, carrier: name === "_default" ? "Default" : name });
+    return { ok: true, carrier: name === "_default" ? "Default" : name };
+  }
+
+  async function listTerms() {
+    return store.listTerms();
   }
 
   // Scheduled scan: warn once per severity step, label risky work items.
@@ -147,6 +205,11 @@ export function makeCore({ store, jira, twg, now = () => new Date() }) {
       { id: "DEMO-3", reference: "PO-48390", carrier: "Blue Mesa Logistics", appointmentAt: ago(30), arrivedAt: ago(35), events: [{ type: "gate_in", at: ago(35), source: "yard-system" }] },
       { id: "DEMO-4", reference: "PO-48102", carrier: "Redline Freight", appointmentAt: ago(400), arrivedAt: ago(420), departedAt: ago(230), events: [{ type: "gate_in", at: ago(420) }, { type: "departed", at: ago(230) }] },
     ];
+    rows.push(
+      { id: "DEMO-5", reference: "PO-47990", carrier: "Northstar Carriers", appointmentAt: ago(900), arrivedAt: ago(880), departedAt: ago(700), events: [{ type: "gate_in", at: ago(880) }, { type: "departed", at: ago(700) }],
+        dispute: { status: "OPEN", invoicedCents: 24000, supportedCents: 7500, overbilledCents: 16500, openedAt: ago(60) } },
+    );
+    rows[3].dispute = { status: "RESOLVED", invoicedCents: 22500, supportedCents: 7500, overbilledCents: 15000, settledCents: 7500, recoveredCents: 15000, openedAt: ago(200), resolvedAt: ago(30) };
     for (const r of rows) await store.saveLoad({ excluded: [], demo: true, createdAt: ago(500), ...r });
     return { seeded: rows.length };
   }
@@ -161,7 +224,7 @@ export function makeCore({ store, jira, twg, now = () => new Date() }) {
     return logEvent(load.id, { type: body.type, at: body.at, note: body.note, minutes: body.minutes, source: body.source || "webhook" });
   }
 
-  return { createLoad, exposure, logEvent, listAtRisk, draftDispute, scan, seedDemo, ingest, termsFor };
+  return { createLoad, exposure, logEvent, listAtRisk, draftDispute, recordDisputeOutcome, saveTerms, listTerms, scan, seedDemo, ingest, termsFor };
 }
 
 export class UserError extends Error {}

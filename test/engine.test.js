@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { compute, applyEvent, disputeAnalysis, disputeLetter, rankLoads, normalizeTerms, usd } from "../src/engine.js";
+import { compute, applyEvent, disputeAnalysis, disputeLetter, rankLoads, normalizeTerms, validateTerms, carrierKey, usd } from "../src/engine.js";
 
 const T = { freeMinutes: 120, ratePerHour: 80, incrementMinutes: 15, capUsd: 0, startRule: "later" };
 const at = (s) => `2026-12-10T${s}:00Z`;
@@ -126,4 +126,18 @@ test("normalizeTerms falls back on bad input", () => {
   assert.equal(t.ratePerHour, 75);
   assert.equal(t.incrementMinutes, 15);
   assert.equal(t.startRule, "later");
+});
+
+test("carrierKey normalises names", () => {
+  assert.equal(carrierKey("  Red-Line  Freight! "), "red-line-freight");
+  assert.equal(carrierKey(""), "_default");
+  assert.equal(carrierKey(undefined), "_default");
+  assert.equal(carrierKey("Default"), "_default");
+  assert.equal(carrierKey("_default"), "_default");
+});
+
+test("validateTerms accepts good input and defaults cap", () => {
+  const t = validateTerms({ freeMinutes: "90", ratePerHour: "65.5", incrementMinutes: "30" });
+  assert.deepEqual(t, { freeMinutes: 90, ratePerHour: 65.5, incrementMinutes: 30, capUsd: 0, startRule: "later" });
+  assert.throws(() => validateTerms({ freeMinutes: 90, ratePerHour: 60 }), /increment/);
 });

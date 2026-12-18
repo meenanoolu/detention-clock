@@ -1,10 +1,10 @@
 // Loads, carrier terms and config live in Forge KVS, scoped to the installation. No external storage.
 import { kvs, WhereConditions } from "@forge/kvs";
+import { carrierKey } from "./engine.js";
 
 const LOAD = "load:";
 const TERMS = "terms:";
 const CFG = "cfg:";
-const carrierKey = (c) => String(c || "_default").trim().toLowerCase().replace(/[^a-z0-9]+/g, "-") || "_default";
 
 export const store = {
   async getLoad(id) {
@@ -32,6 +32,10 @@ export const store = {
   async saveTerms(carrier, terms) {
     await kvs.set(TERMS + carrierKey(carrier), terms);
     return terms;
+  },
+  async listTerms(max = 100) {
+    const page = await kvs.query().where("key", WhereConditions.beginsWith(TERMS)).limit(max).getMany();
+    return page.results.map((r) => r.value);
   },
   async getConfig(name) {
     return (await kvs.get(CFG + name)) ?? null;

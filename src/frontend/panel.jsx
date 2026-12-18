@@ -28,6 +28,23 @@ const Create = ({ onDone }) => {
   );
 };
 
+const Outcome = ({ issueKey }) => {
+  const [settled, setSettled] = useState("");
+  const [res, setRes] = useState(null);
+  const go = async () => setRes(await invoke("recordOutcome", { issueKey, settledAmountUsd: settled }));
+  return (
+    <Stack space="space.100">
+      <Text>When the carrier settles, record the final amount to add the difference to the recovered ledger.</Text>
+      <Inline space="space.100">
+        <Textfield placeholder="Settled $ (0 if withdrawn)" value={settled} onChange={(e) => setSettled(e.target.value)} />
+        <Button onClick={go}>Record outcome</Button>
+      </Inline>
+      {res?.error ? <SectionMessage appearance="error"><Text>{res.error}</Text></SectionMessage> : null}
+      {res?.recovered ? <SectionMessage appearance="success"><Text>Recovered {res.recovered} (invoiced {res.invoiced}, settled {res.settled}).</Text></SectionMessage> : null}
+    </Stack>
+  );
+};
+
 const Dispute = ({ issueKey }) => {
   const [amount, setAmount] = useState("");
   const [mins, setMins] = useState("");
@@ -46,6 +63,7 @@ const Dispute = ({ issueKey }) => {
         <Stack space="space.100">
           <Text><Strong>{out.verdict}</Strong>: supported {out.computed}, invoiced {out.invoiced}, overbilled {out.overbilled}</Text>
           <TextArea value={out.letter} isReadOnly />
+          {out.overbilled !== "$0.00" ? <Outcome issueKey={issueKey} /> : null}
         </Stack>
       ) : null}
     </Stack>

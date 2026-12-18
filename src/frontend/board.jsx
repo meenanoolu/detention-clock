@@ -9,18 +9,29 @@ const head = {
   cells: ["Work item", "State", "Carrier", "Reference", "On clock", "Starts in (min)", "Exposure"].map((c) => ({ key: c, content: c, isSortable: c !== "State" })),
 };
 
+const blank = { carrier: "", freeMinutes: "120", ratePerHour: "75", incrementMinutes: "15", capUsd: "0", startRule: "later" };
+const str = (o) => Object.fromEntries(Object.entries(o).map(([k, v]) => [k, String(v ?? "")]));
+
 const Setup = () => {
   const [s, setS] = useState(null);
-  const [t, setT] = useState({ freeMinutes: "120", ratePerHour: "75", incrementMinutes: "15", capUsd: "0", startRule: "later" });
-  const [saved, setSaved] = useState(false);
-  useEffect(() => { invoke("getSetup").then((r) => { setS(r); if (r?.terms) setT(Object.fromEntries(Object.entries(r.terms).map(([k, v]) => [k, String(v)]))); }); }, []);
+  const [t, setT] = useState(blank);
+  const [msg, setMsg] = useState(null);
+  const refresh = useCallback(async () => setS(await invoke("getSetup")), []);
+  useEffect(() => { refresh(); }, [refresh]);
   const set = (k) => (e) => setT({ ...t, [k]: e.target.value });
-  const save = async () => { await invoke("saveTerms", { carrier: "_default", ...t }); setSaved(true); };
+  const save = async () => {
+    const r = await invoke("saveTerms", t);
+    if (r?.error) setMsg({ error: true, text: r.error });
+    else { setMsg({ text: `Saved terms for ${r.carrier}.` }); refresh(); }
+  };
   if (!s) return null;
+  if (s.error) return <SectionMessage appearance="error"><Text>{s.error}</Text></SectionMessage>;
   return (
-    <Stack space="space.100">
-      <Heading size="small">Default contract terms</Heading>
+    <Stack space="space.150">
+      <Heading size="small">Carrier contract terms</Heading>
+      <Text>Leave Carrier empty to set the default used when a carrier has no terms of its own.</Text>
       <Inline space="space.100" shouldWrap>
+        <Stack><Label labelFor="car">Carrier</Label><Textfield id="car" value={t.carrier} onChange={set("carrier")} /></Stack>
         <Stack><Label labelFor="fm">Free minutes</Label><Textfield id="fm" value={t.freeMinutes} onChange={set("freeMinutes")} /></Stack>
         <Stack><Label labelFor="rt">Rate per hour ($)</Label><Textfield id="rt" value={t.ratePerHour} onChange={set("ratePerHour")} /></Stack>
         <Stack><Label labelFor="inc">Increment (min)</Label><Textfield id="inc" value={t.incrementMinutes} onChange={set("incrementMinutes")} /></Stack>
@@ -31,8 +42,15 @@ const Setup = () => {
             options={[{ label: "later", value: "later" }, { label: "arrival", value: "arrival" }, { label: "appointment", value: "appointment" }]} />
         </Stack>
       </Inline>
-      <Button onClick={save}>Save terms</Button>
-      {saved ? <Text>Saved.</Text> : null}
+      <Button appearance="primary" onClick={save}>Save terms</Button>
+      {msg ? <SectionMessage appearance={msg.error ? "error" : "success"}><Text>{msg.text}</Text></SectionMessage> : null}
+      <Heading size="small">Saved terms</Heading>
+      {(s.termsList || []).length === 0 ? <Text>None yet. Every carrier uses the built-in defaults (120 free min, $75/hr, 15-min increments).</Text> : (s.termsList || []).map((x) => (
+        <Inline key={x.carrier} space="space.100" alignBlock="center">
+          <Text><Strong>{x.carrier}</Strong>: {x.freeMinutes} free min, ${x.ratePerHour}/hr, {x.incrementMinutes}-min steps, cap {x.capUsd ? `$${x.capUsd}` : "none"}, start {x.startRule}</Text>
+          <Button appearance="subtle" onClick={() => setT(str({ ...x, carrier: x.carrier === "Default" ? "" : x.carrier }))}>Edit</Button>
+        </Inline>
+      ))}
       <Heading size="small">Yard system integration</Heading>
       <Text>POST gate events as JSON to this URL with header Authorization: Bearer (token below).</Text>
       <Text>{s.url || "URL unavailable here. Run: forge webtrigger create"}</Text>
@@ -66,6 +84,10 @@ const App = () => {
     <Stack space="space.200">
       <Heading size="large">Detention exposure: {d.totalExposure}</Heading>
       <Text>{d.accruingCount} accruing · {d.endingCount} ending within the warning window</Text>
+      <Inline space="space.300" shouldWrap>
+        <Stack><Text>In dispute</Text><Heading size="medium">{d.openDisputeTotal}</Heading><Text>{d.openDisputeCount} open</Text></Stack>
+        <Stack><Text>Recovered</Text><Heading size="medium">{d.recoveredTotal}</Heading><Text>{d.resolvedDisputeCount} resolved</Text></Stack>
+      </Inline>
       <DynamicTable head={head} rows={rows} rowsPerPage={10} emptyView="No active loads. Seed demo data or track a Jira work item as a load." />
       <Inline space="space.100">
         <Button onClick={seed}>Seed demo data</Button>

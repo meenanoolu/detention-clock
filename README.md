@@ -17,6 +17,9 @@ system, a spreadsheet or someone's head.
 - **Evidence timeline.** Every gate event is also a Jira comment, so the audit trail lives where the team works.
 - **Dispute packets.** Give it the carrier's invoice. It computes what the evidence supports, explains the gap and
   drafts the letter.
+- **Recovered-money ledger.** A drafted dispute is tracked as open. Recording the settled amount moves the difference
+  into "Recovered", so the board shows exposure, money in dispute and money recovered.
+- **Per-carrier contract terms.** Free time, rate, increment, cap and clock-start rule per carrier, with a default.
 - **Rovo agent and MCP.** Ask "which loads are accruing?" in Rovo, or from any MCP client once an admin enables it.
 - **Teamwork Graph.** Exposure answers include the goals a load serves and who has been discussing it.
 - **Yard integration.** A secured web trigger accepts gate events from a yard system or TMS.
@@ -30,7 +33,8 @@ system, a spreadsheet or someone's head.
 | `src/store.js`, `src/jira.js`, `src/twg.js` | KVS, Jira REST, Teamwork Graph. |
 | `src/frontend/` | UI Kit issue panel and board page. |
 | `prompts/prompt.md` | Rovo agent instructions. |
-| `test/` | 27 unit tests. Run `npm test`. |
+| `src/ingest.js` | Web trigger handler with constant-time token check. |
+| `test/` | 40 unit tests. Run `npm test`. |
 
 ## Develop
 ```
@@ -43,4 +47,4 @@ Deploying needs a Forge login. See `docs/SETUP.md`.
 - Teamwork Graph GraphQL shapes (`jiraWorkItemComments`, `jiraWorkItemGoals`) follow the public Preview API and could
   not be run outside a live site. Failures degrade to a note, never an error.
 - Web trigger auth is a shared bearer token stored in app storage.
-- Terms are per carrier in storage. The UI edits the default terms; per-carrier terms need the `saveTerms` resolver.
+- Rovo and MCP require a site with Rovo access. External MCP access must be enabled by a site admin.

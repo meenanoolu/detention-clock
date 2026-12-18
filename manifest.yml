@@ -29,6 +29,7 @@ modules:
         - get-detention-exposure
         - list-at-risk-loads
         - draft-dispute
+        - record-dispute-outcome
         - log-event
 
   rovo:mcp:
@@ -38,6 +39,7 @@ modules:
         - get-detention-exposure
         - list-at-risk-loads
         - draft-dispute
+        - record-dispute-outcome
         - log-event
 
   action:
@@ -67,7 +69,8 @@ modules:
       actionVerb: CREATE
       description: |
         Compares a carrier detention invoice with the recorded gate evidence and drafts a dispute letter
-        with the timeline, the terms applied and the supported amount.
+        with the timeline, the terms applied and the supported amount. When the invoice is overbilled it is
+        recorded as an open dispute.
       inputs:
         issueKey:
           title: Work item key
@@ -84,6 +87,24 @@ modules:
           type: number
           required: false
           description: The detention minutes the carrier billed, if stated.
+    - key: record-dispute-outcome
+      name: Record dispute outcome
+      function: recordDisputeOutcome
+      actionVerb: UPDATE
+      description: |
+        Closes an open detention dispute with the final amount the carrier agreed to pay, and adds the
+        difference to the recovered-money ledger. Use when the user says a dispute was settled or won.
+      inputs:
+        issueKey:
+          title: Work item key
+          type: string
+          required: false
+          description: The Jira work item key of the load. Leave empty to use the work item on screen.
+        settledAmountUsd:
+          title: Settled amount
+          type: number
+          required: true
+          description: The final detention amount the carrier agreed to, in dollars. Use 0 if the invoice was withdrawn.
     - key: log-event
       name: Log a gate event
       function: logEvent
@@ -135,6 +156,8 @@ modules:
       handler: index.listAtRiskLoads
     - key: draftDispute
       handler: index.draftDispute
+    - key: recordDisputeOutcome
+      handler: index.recordDisputeOutcome
     - key: logEvent
       handler: index.logEvent
     - key: resolver

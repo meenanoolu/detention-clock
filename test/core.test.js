@@ -1,6 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { makeCore, shouldNotify, UserError } from "../src/core.js";
+import { carrierKey } from "../src/engine.js";
 
 function setup(nowIso = "2026-12-10T10:20:00Z") {
   const loads = new Map();
@@ -11,7 +12,9 @@ function setup(nowIso = "2026-12-10T10:20:00Z") {
     getLoad: async (id) => loads.get(id) || null,
     saveLoad: async (l) => (loads.set(l.id, l), l),
     listLoads: async () => [...loads.values()],
-    getTerms: async (c) => terms.get(c) || terms.get("_default"),
+    getTerms: async (c) => terms.get(carrierKey(c)) || terms.get("_default"),
+    saveTerms: async (c, t) => (terms.set(carrierKey(c), t), t),
+    listTerms: async () => [...terms.values()],
   };
   const jira = {
     issueInfo: async () => ({ id: "10001" }),
@@ -113,4 +116,81 @@ test("ingest by reference and rejects unknown", async () => {
   assert.equal(r.issueKey, "DEMO-3");
   await assert.rejects(() => core.ingest({ reference: "nope", type: "gate_in" }), /unknown load/);
   await assert.rejects(() => core.ingest({ type: "gate_in" }), /required/);
+});
+
+test("per-carrier terms override the default", async () => {
+  const { core } = setup("2026-12-10T10:20:00Z");
+  await core.saveTerms("Strict Freight", { freeMinutes: 60, ratePerHour: 120, incrementMinutes: 30, capUsd: 0, startRule: "arrival" });
+  await core.createLoad("LOG-7", { carrier: "strict freight", appointmentAt: "2026-12-10T08:00:00Z" });
+  await core.createLoad("LOG-8", { carrier: "Other Co", appointmentAt: "2026-12-10T08:00:00Z" });
+  await core.logEvent("LOG-7", { type: "gate_in", at: "2026-12-10T08:00:00Z" });
+  await core.logEvent("LOG-8", { type: "gate_in", at: "2026-12-10T08:00:00Z" });
+  const strict = await core.exposure("LOG-7"); // 140 elapsed, 80 over -> 90 billable -> $180
+  const other = await core.exposure("LOG-8"); // default 120 free, 20 over -> 30 billable -> $40
+  assert.equal(strict.exposure, "$180.00");
+  assert.equal(other.exposure, "$40.00");
+});
+
+test("saveTerms rejects bad input with plain messages", async () => {
+  const { core } = setup();
+  const good = { freeMinutes: 90, ratePerHour: 60, incrementMinutes: 15, capUsd: 0, startRule: "later" };
+  await assert.rejects(() => core.saveTerms("X", { ...good, freeMinutes: "abc" }), /Free minutes/);
+  await assert.rejects(() => core.saveTerms("X", { ...good, ratePerHour: -1 }), /Rate per hour/);
+  await assert.rejects(() => core.saveTerms("X", { ...good, incrementMinutes: 0 }), /increment/);
+  await assert.rejects(() => core.saveTerms("X", { ...good, startRule: "never" }), /Clock start/);
+  const ok = await core.saveTerms("", good);
+  assert.equal(ok.carrier, "Default");
+  await core.saveTerms("Acme", good);
+  assert.equal((await core.listTerms()).length, 2); // default is replaced in place, Acme is added
+});
+
+test("dispute lifecycle feeds the recovered ledger", async () => {
+  const { core, comments } = setup();
+  await core.createLoad("LOG-9", { carrier: "Acme", appointmentAt: "2026-12-10T08:00:00Z" });
+  await core.logEvent("LOG-9", { type: "gate_in", at: "2026-12-10T08:00:00Z" });
+  await core.logEvent("LOG-9", { type: "departed", at: "2026-12-10T10:30:00Z" }); // $40 supported
+  await assert.rejects(() => core.recordDisputeOutcome("LOG-9", { settledAmountUsd: 40 }), /no open dispute/);
+  const d = await core.draftDispute("LOG-9", { amountUsd: 200, billedMinutes: 150 });
+  assert.equal(d.overbilled, "$160.00");
+  let b = await core.listAtRisk();
+  assert.equal(b.openDisputeCount, 1);
+  assert.equal(b.openDisputeTotal, "$160.00");
+  await assert.rejects(() => core.recordDisputeOutcome("LOG-9", { settledAmountUsd: "" }), /final amount/);
+  await assert.rejects(() => core.recordDisputeOutcome("LOG-9", { settledAmountUsd: 500 }), /cannot exceed/);
+  const r = await core.recordDisputeOutcome("LOG-9", { settledAmountUsd: 40 });
+  assert.equal(r.recovered, "$160.00");
+  assert.match(comments.at(-1)[1], /recovered \$160\.00/);
+  b = await core.listAtRisk();
+  assert.equal(b.openDisputeCount, 0);
+  assert.equal(b.recoveredTotal, "$160.00");
+  // a resolved dispute is not reopened by a later draft
+  await core.draftDispute("LOG-9", { amountUsd: 300, billedMinutes: 200 });
+  assert.equal((await core.listAtRisk()).recoveredTotal, "$160.00");
+  assert.equal((await core.listAtRisk()).openDisputeCount, 0);
+});
+
+test("a fair invoice opens no dispute", async () => {
+  const { core } = setup();
+  await core.createLoad("LOG-10", { appointmentAt: "2026-12-10T08:00:00Z" });
+  await core.logEvent("LOG-10", { type: "gate_in", at: "2026-12-10T08:00:00Z" });
+  await core.logEvent("LOG-10", { type: "departed", at: "2026-12-10T10:30:00Z" });
+  const d = await core.draftDispute("LOG-10", { amountUsd: 40, billedMinutes: 30 });
+  assert.equal(d.verdict, "ACCEPT");
+  assert.equal((await core.listAtRisk()).openDisputeCount, 0);
+});
+
+test("demo ledger shows an open and a recovered dispute", async () => {
+  const { core } = setup();
+  await core.seedDemo();
+  const b = await core.listAtRisk();
+  assert.equal(b.recoveredTotal, "$150.00");
+  assert.equal(b.openDisputeTotal, "$165.00");
+});
+
+test("default terms saved from the UI are actually applied", async () => {
+  const { core } = setup("2026-12-10T10:20:00Z");
+  await core.saveTerms("", { freeMinutes: 30, ratePerHour: 60, incrementMinutes: 15, capUsd: 0, startRule: "arrival" });
+  await core.createLoad("LOG-11", { carrier: "Unlisted Carrier", appointmentAt: "2026-12-10T08:00:00Z" });
+  await core.logEvent("LOG-11", { type: "gate_in", at: "2026-12-10T08:00:00Z" }); // 140 elapsed, 110 over -> 120 -> $120
+  assert.equal((await core.exposure("LOG-11")).exposure, "$120.00");
 });

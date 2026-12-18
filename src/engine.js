@@ -27,6 +27,33 @@ export function normalizeTerms(t = {}) {
   };
 }
 
+// Storage key for a carrier. Empty, "_default" and "Default" all mean the shared default terms.
+export function carrierKey(c) {
+  const raw = String(c ?? "").trim();
+  if (!raw || ["_default", "default"].includes(raw.toLowerCase())) return "_default";
+  return raw.toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "") || "_default";
+}
+
+// Strict validation for user-entered terms. Throws Error with a plain message.
+export function validateTerms(t = {}) {
+  const need = (name, label, min) => {
+    const v = Number(t[name]);
+    if (t[name] === "" || t[name] === null || t[name] === undefined || !Number.isFinite(v) || v < min) {
+      throw new Error(`${label} must be a number${min > 0 ? ` of at least ${min}` : " of 0 or more"}.`);
+    }
+    return v;
+  };
+  const startRule = t.startRule ?? "later";
+  if (!["later", "arrival", "appointment"].includes(startRule)) throw new Error("Clock start must be later, arrival or appointment.");
+  return {
+    freeMinutes: need("freeMinutes", "Free minutes", 0),
+    ratePerHour: need("ratePerHour", "Rate per hour", 0),
+    incrementMinutes: need("incrementMinutes", "Billing increment", 1),
+    capUsd: t.capUsd === undefined || t.capUsd === "" ? 0 : need("capUsd", "Cap", 0),
+    startRule,
+  };
+}
+
 export function clockStart(load, terms) {
   const a = has(load.arrivedAt) ? toMs(load.arrivedAt) : NaN;
   const p = has(load.appointmentAt) ? toMs(load.appointmentAt) : NaN;
