@@ -51,7 +51,8 @@ definitions.define("getPanel", guard("panel", async (req) => {
 definitions.define("createLoad", guard("create-load", async (req) => { const p = fromReq(req); await core.createLoad(keyOf(p), p); return { ok: true }; }));
 definitions.define("logEvent", guard("panel-log", (req) => { const p = fromReq(req); return core.logEvent(keyOf(p), p, actorOf(p)); }));
 definitions.define("draftDispute", guard("panel-dispute", (req) => { const p = fromReq(req); return core.draftDispute(keyOf(p), { amountUsd: p.amountUsd, billedMinutes: p.billedMinutes }); }));
-definitions.define("getBoard", guard("board", () => core.listAtRisk()));
+definitions.define("getBoard", guard("board", async () => { await core.ensureDemo(); return core.listAtRisk(); }));
+definitions.define("clearDemo", guard("clear-demo", () => core.clearDemo()));
 definitions.define("seedDemo", guard("seed", () => core.seedDemo()));
 definitions.define("saveTerms", guard("terms", (req) => { const p = req.payload || {}; return core.saveTerms(p.carrier, p); }));
 definitions.define("recordOutcome", guard("panel-outcome", (req) => { const p = fromReq(req); return core.recordDisputeOutcome(keyOf(p), { settledAmountUsd: p.settledAmountUsd }); }));

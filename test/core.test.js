@@ -8,6 +8,7 @@ function setup(nowIso = "2026-12-10T10:20:00Z") {
   const terms = new Map([["_default", { freeMinutes: 120, ratePerHour: 80, incrementMinutes: 15 }]]);
   const comments = [];
   const labels = [];
+  const cfg = new Map();
   const store = {
     getLoad: async (id) => loads.get(id) || null,
     saveLoad: async (l) => (loads.set(l.id, l), l),
@@ -15,6 +16,9 @@ function setup(nowIso = "2026-12-10T10:20:00Z") {
     getTerms: async (c) => terms.get(carrierKey(c)) || terms.get("_default"),
     saveTerms: async (c, t) => (terms.set(carrierKey(c), t), t),
     listTerms: async () => [...terms.values()],
+    deleteLoad: async (id) => void loads.delete(id),
+    getConfig: async (k) => cfg.get(k),
+    setConfig: async (k, v) => void cfg.set(k, v),
   };
   const jira = {
     issueInfo: async () => ({ id: "10001" }),
@@ -193,4 +197,38 @@ test("default terms saved from the UI are actually applied", async () => {
   await core.createLoad("LOG-11", { carrier: "Unlisted Carrier", appointmentAt: "2026-12-10T08:00:00Z" });
   await core.logEvent("LOG-11", { type: "gate_in", at: "2026-12-10T08:00:00Z" }); // 140 elapsed, 110 over -> 120 -> $120
   assert.equal((await core.exposure("LOG-11")).exposure, "$120.00");
+});
+
+test("ensureDemo seeds once, clearDemo removes only demo loads and never reseeds", async () => {
+  const { core, loads } = setup();
+  assert.equal((await core.ensureDemo()).seeded, 5);
+  assert.equal((await core.ensureDemo()).seeded, false);
+  await core.createLoad("log-9", { reference: "PO-9", carrier: "Acme", appointmentAt: "2026-12-10T08:00:00Z" });
+  assert.equal((await core.listAtRisk()).hasDemo, true);
+  assert.equal((await core.clearDemo()).cleared, 5);
+  assert.deepEqual([...loads.keys()], ["LOG-9"]);
+  assert.equal((await core.listAtRisk()).hasDemo, false);
+  assert.equal((await core.ensureDemo()).seeded, false);
+  assert.equal(loads.size, 1);
+});
+
+test("ensureDemo does not seed over real loads", async () => {
+  const { core, loads } = setup();
+  await core.createLoad("log-1", { reference: "PO-1", carrier: "Acme", appointmentAt: "2026-12-10T08:00:00Z" });
+  assert.equal((await core.ensureDemo()).seeded, false);
+  assert.equal(loads.size, 1);
+});
+
+test("demo loads stop ageing after six hours", async () => {
+  const a = setup("2026-12-10T10:00:00Z");
+  await a.core.seedDemo();
+  const early = (await a.core.listAtRisk()).totalExposureCents;
+  const b = { loads: a.loads };
+  const cStore = setup("2027-01-20T10:00:00Z");
+  for (const l of a.loads.values()) cStore.loads.set(l.id, l);
+  const late = (await cStore.core.listAtRisk()).totalExposureCents;
+  const sixH = setup("2026-12-10T16:00:00Z");
+  for (const l of a.loads.values()) sixH.loads.set(l.id, l);
+  assert.equal(late, (await sixH.core.listAtRisk()).totalExposureCents);
+  assert.ok(late >= early);
 });

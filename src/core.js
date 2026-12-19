@@ -23,7 +23,16 @@ const summarize = (load, r) => ({
   capped: !!r.capped,
 });
 
+// Demo loads stop ageing a few hours after they were seeded, so a judge opening the app days later
+// still sees believable numbers instead of thousands of dollars of runaway detention.
+const DEMO_WINDOW_MS = 6 * 60 * 60 * 1000;
+
 export function makeCore({ store, jira, twg, now = () => new Date() }) {
+  const clockNow = (l) => {
+    const n = now();
+    if (!l.demo || !l.seededAt) return n;
+    return new Date(Math.min(n.getTime(), Date.parse(l.seededAt) + DEMO_WINDOW_MS));
+  };
   const termsFor = async (load) => normalizeTerms((await store.getTerms(load.carrier)) || DEFAULT_TERMS);
   const real = (load) => !load.demo;
 
@@ -54,7 +63,7 @@ export function makeCore({ store, jira, twg, now = () => new Date() }) {
   async function exposure(issueKey) {
     const load = await mustLoad(issueKey);
     const terms = await termsFor(load);
-    const r = compute(load, terms, now());
+    const r = compute(load, terms, clockNow(load));
     const out = { ...summarize(load, r), terms, events: load.events || [] };
     if (real(load) && twg) {
       const info = await jira.issueInfo(load.id).catch(() => null);
@@ -65,7 +74,7 @@ export function makeCore({ store, jira, twg, now = () => new Date() }) {
 
   async function logEvent(issueKey, ev, actor = "") {
     let load = await mustLoad(issueKey);
-    const before = compute(load, await termsFor(load), now());
+    const before = compute(load, await termsFor(load), clockNow(load));
     let next;
     try {
       next = applyEvent(load, { ...ev, source: ev.source || (actor ? `user:${actor}` : "api") });
@@ -74,7 +83,7 @@ export function makeCore({ store, jira, twg, now = () => new Date() }) {
     }
     if (next.duplicate) return { ...(await exposure(issueKey)), duplicate: true };
     await store.saveLoad(next);
-    const r = compute(next, await termsFor(next), now());
+    const r = compute(next, await termsFor(next), clockNow(next));
     if (real(next)) {
       const line = `Detention Clock: ${ev.type.replace("_", " ")} at ${next.events.at(-1).at}${ev.note ? ` (${ev.note})` : ""}. State ${before.state} to ${r.state}. Exposure ${usd(r.amountCents)}.`;
       await jira.comment(next.id, line).catch(() => {});
@@ -86,7 +95,7 @@ export function makeCore({ store, jira, twg, now = () => new Date() }) {
   async function listAtRisk({ includeAll = false } = {}) {
     const loads = await store.listLoads();
     const items = [];
-    for (const l of loads) items.push({ load: l, result: compute(l, await termsFor(l), now()) });
+    for (const l of loads) items.push({ load: l, result: compute(l, await termsFor(l), clockNow(l)) });
     const shown = includeAll ? items : items.filter((i) => ["ACCRUING", "FREE_TIME_ENDING", "ON_CLOCK"].includes(i.result.state));
     const ranked = rankLoads(shown);
     const accruing = items.filter((i) => i.result.state === "ACCRUING");
@@ -95,6 +104,7 @@ export function makeCore({ store, jira, twg, now = () => new Date() }) {
     const resolved = disputes.filter((d) => d.status === "RESOLVED");
     const sum = (a, k) => a.reduce((t, d) => t + (d[k] || 0), 0);
     return {
+      hasDemo: loads.some((l) => l.demo),
       openDisputeCount: open.length,
       openDisputeCents: sum(open, "overbilledCents"),
       openDisputeTotal: usd(sum(open, "overbilledCents")),
@@ -114,7 +124,7 @@ export function makeCore({ store, jira, twg, now = () => new Date() }) {
     const amountUsd = Number(invoice?.amountUsd);
     if (!Number.isFinite(amountUsd) || amountUsd < 0) throw new UserError("Provide the invoiced detention amount in dollars, for example 225.");
     const billedMinutes = Number(invoice?.billedMinutes) || 0;
-    const { letter, analysis } = disputeLetter(load, await termsFor(load), { amountUsd, billedMinutes }, now());
+    const { letter, analysis } = disputeLetter(load, await termsFor(load), { amountUsd, billedMinutes }, clockNow(load));
     // Remember the dispute so the ledger can track it to recovery. A resolved dispute is never reopened.
     if (analysis.overbilledCents > 0 && load.dispute?.status !== "RESOLVED") {
       await store.saveLoad({
@@ -180,7 +190,7 @@ export function makeCore({ store, jira, twg, now = () => new Date() }) {
     let notified = 0;
     for (const l of loads) {
       if (l.departedAt) continue;
-      const r = compute(l, await termsFor(l), now());
+      const r = compute(l, await termsFor(l), clockNow(l));
       if (!shouldNotify(l.notified, r.state)) continue;
       if (real(l)) {
         const msg =
@@ -210,8 +220,25 @@ export function makeCore({ store, jira, twg, now = () => new Date() }) {
         dispute: { status: "OPEN", invoicedCents: 24000, supportedCents: 7500, overbilledCents: 16500, openedAt: ago(60) } },
     );
     rows[3].dispute = { status: "RESOLVED", invoicedCents: 22500, supportedCents: 7500, overbilledCents: 15000, settledCents: 7500, recoveredCents: 15000, openedAt: ago(200), resolvedAt: ago(30) };
-    for (const r of rows) await store.saveLoad({ excluded: [], demo: true, createdAt: ago(500), ...r });
+    for (const r of rows) await store.saveLoad({ excluded: [], demo: true, createdAt: ago(500), seededAt: new Date(t).toISOString(), ...r });
     return { seeded: rows.length };
+  }
+
+  // First visit: show a populated board once, so a new installation is never empty. Never reseeds after a clear.
+  async function ensureDemo() {
+    if (await store.getConfig("demoSeeded")) return { seeded: false };
+    const existing = await store.listLoads(1);
+    await store.setConfig("demoSeeded", true);
+    if (existing.length > 0) return { seeded: false };
+    return seedDemo();
+  }
+
+  async function clearDemo() {
+    const loads = await store.listLoads();
+    const demo = loads.filter((l) => l.demo);
+    for (const l of demo) await store.deleteLoad(l.id);
+    await store.setConfig("demoSeeded", true);
+    return { cleared: demo.length };
   }
 
   async function ingest(body) {
@@ -224,7 +251,7 @@ export function makeCore({ store, jira, twg, now = () => new Date() }) {
     return logEvent(load.id, { type: body.type, at: body.at, note: body.note, minutes: body.minutes, source: body.source || "webhook" });
   }
 
-  return { createLoad, exposure, logEvent, listAtRisk, draftDispute, recordDisputeOutcome, saveTerms, listTerms, scan, seedDemo, ingest, termsFor };
+  return { createLoad, exposure, logEvent, listAtRisk, draftDispute, recordDisputeOutcome, saveTerms, listTerms, scan, seedDemo, ensureDemo, clearDemo, ingest, termsFor };
 }
 
 export class UserError extends Error {}

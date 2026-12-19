@@ -14,6 +14,9 @@ export const store = {
     await kvs.set(LOAD + load.id, load);
     return load;
   },
+  async deleteLoad(id) {
+    await kvs.delete(LOAD + id);
+  },
   async listLoads(max = 300) {
     const out = [];
     let cursor;

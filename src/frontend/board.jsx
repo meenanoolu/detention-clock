@@ -66,6 +66,7 @@ const App = () => {
   const load = useCallback(async () => setD(await invoke("getBoard")), []);
   useEffect(() => { load(); const t = setInterval(load, 60000); return () => clearInterval(t); }, [load]);
   const seed = async () => { await invoke("seedDemo"); load(); };
+  const clear = async () => { await invoke("clearDemo"); load(); };
   if (!d) return <Text>Loading...</Text>;
   if (d.error) return <SectionMessage appearance="error"><Text>{d.error}</Text></SectionMessage>;
   const rows = d.loads.map((l) => ({
@@ -82,15 +83,20 @@ const App = () => {
   }));
   return (
     <Stack space="space.200">
+      {d.hasDemo ? (
+        <SectionMessage appearance="information" title="Sample data">
+          <Text>These DEMO loads show how Detention Clock works. They never touch Jira. To use it for real, open a Jira work item, use the Detention Clock panel to track it as a load, then clear the demo data.</Text>
+        </SectionMessage>
+      ) : null}
       <Heading size="large">Detention exposure: {d.totalExposure}</Heading>
       <Text>{d.accruingCount} accruing · {d.endingCount} ending within the warning window</Text>
       <Inline space="space.300" shouldWrap>
         <Stack><Text>In dispute</Text><Heading size="medium">{d.openDisputeTotal}</Heading><Text>{d.openDisputeCount} open</Text></Stack>
         <Stack><Text>Recovered</Text><Heading size="medium">{d.recoveredTotal}</Heading><Text>{d.resolvedDisputeCount} resolved</Text></Stack>
       </Inline>
-      <DynamicTable head={head} rows={rows} rowsPerPage={10} emptyView="No active loads. Seed demo data or track a Jira work item as a load." />
+      <DynamicTable head={head} rows={rows} rowsPerPage={10} emptyView="No loads yet. Open a Jira work item and use the Detention Clock panel to track it as a load, or load the sample data below." />
       <Inline space="space.100">
-        <Button onClick={seed}>Seed demo data</Button>
+        {d.hasDemo ? <Button appearance="warning" onClick={clear}>Clear demo data</Button> : <Button onClick={seed}>Load sample data</Button>}
         <Button onClick={load}>Refresh</Button>
         <Button appearance="subtle" onClick={() => setShow(!show)}>{show ? "Hide setup" : "Setup and integration"}</Button>
       </Inline>
