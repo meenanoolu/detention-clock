@@ -116,7 +116,7 @@ const App = () => {
       <Box>
         <Heading size="small">Evidence timeline</Heading>
         {(e.events || []).length === 0 ? <Text>No events yet.</Text> : (e.events || []).map((ev, i) => (
-          <Text key={i}>{ev.at.replace("T", " ").slice(0, 16)} UTC · {ev.type.replace("_", " ")}{ev.minutes ? ` (${ev.minutes} min)` : ""}{ev.source ? ` · ${ev.source}` : ""}</Text>
+          <Text key={i}>{ev.at.replace("T", " ").slice(0, 16)} UTC · {ev.type.replace("_", " ")}{ev.minutes ? ` (${ev.minutes} min)` : ""}{ev.source ? ` · ${ev.source.startsWith("user:") ? "logged in Jira" : ev.source}` : ""}</Text>
         ))}
       </Box>
       <Dispute issueKey={d.issueKey} />
