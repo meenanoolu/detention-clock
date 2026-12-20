@@ -22,7 +22,7 @@ All of this is kept in Atlassian Forge storage, scoped to your Atlassian site. I
 When you use the Detention Clock Rovo agent, the app returns load data from your site's Forge storage to Atlassian Rovo, under Atlassian's own terms.
 
 ## Deleting your data
-Uninstalling the app removes its Forge storage for your site. Sample (DEMO) loads can be removed from the Detention Board with "Clear demo data".
+Sample (DEMO) loads can be removed from the Detention Board with "Clear demo data". To have other data deleted, contact us at the address below.
 
 ## Contact
 Questions: https://github.com/meenanoolu/detention-clock/issues
