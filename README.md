@@ -28,7 +28,7 @@ system, a spreadsheet or someone's head.
 
 **Install:** use the installation link in the Devpost submission and install on a Jira Cloud site where you are a site admin. Rovo features need a site with Rovo enabled.
 
-1. **Detention Board.** In Jira, open Apps, then Detention Board. On first open it shows sample loads (DEMO-1 to DEMO-5) so you can see accruing, ending and closed loads, an open dispute and a recovered-money total. Sample data never touches Jira. Use "Clear demo data" to remove it.
+1. **Detention Board.** In Jira, open Apps, then Detention Board. On first open it shows three active sample loads (accruing, free time ending, on clock). Two more closed sample loads feed the In dispute ($165) and Recovered ($150) totals. Sample data never touches Jira. Use "Clear demo data" to remove it.
 2. **Track a real load.** Open any Jira work item and open the Detention Clock panel. Enter a PO reference, carrier and appointment time, then press Track. Press Gate in, and watch the state change and a comment appear on the work item. Press Docked and Departed to close it.
 3. **Carrier delay.** Log carrier-caused minutes. They are excluded from billable time.
 4. **Dispute.** On a departed load, enter the amount the carrier invoiced and draft a dispute. You get a supported amount, the overbilled amount, a letter and an evidence timeline. Record the settled amount and the recovered total appears on the board.
