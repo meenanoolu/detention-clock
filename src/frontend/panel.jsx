@@ -106,9 +106,9 @@ const App = () => {
       {err ? <SectionMessage appearance="error"><Text>{err}</Text></SectionMessage> : null}
       {e.state !== "CLOSED" ? (
         <Inline space="space.100" shouldWrap>
-          <Button onClick={() => log("gate_in")}>Gate in</Button>
+          <Button appearance={e.state === "PENDING" ? "primary" : "default"} onClick={() => log("gate_in")}>Gate in</Button>
           <Button onClick={() => log("dock_in")}>Docked</Button>
-          <Button appearance="primary" onClick={() => log("departed")}>Departed</Button>
+          <Button appearance={e.state === "PENDING" ? "default" : "primary"} onClick={() => log("departed")}>Departed</Button>
           <Textfield placeholder="Carrier delay min" value={delay} onChange={(ev) => setDelay(ev.target.value)} />
           <Button onClick={() => { log("carrier_delay", { minutes: Number(delay), note: "carrier-caused delay" }); setDelay(""); }}>Log carrier delay</Button>
         </Inline>
