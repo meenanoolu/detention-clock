@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useState } from "react";
 import ForgeReconciler, {
   Box, Button, Heading, Inline, Label, SectionMessage, Stack, Strong, Text, TextArea, Textfield,
 } from "@forge/react";
-import { invoke } from "@forge/bridge";
+import { invoke, rovo } from "@forge/bridge";
 import { StateLozenge, headline, nextStep } from "./common.jsx";
 
 const Create = ({ onDone }) => {
@@ -74,6 +74,30 @@ const Dispute = ({ issueKey }) => {
   );
 };
 
+// Opens the Rovo chat with our agent and a ready question. Shown only when Rovo is on for this site.
+const AskAgent = ({ issueKey }) => {
+  const [on, setOn] = useState(false);
+  useEffect(() => {
+    let live = true;
+    (async () => {
+      try { if (live) setOn(Boolean(await rovo.isEnabled())); } catch (e) { /* Rovo not available here */ }
+    })();
+    return () => { live = false; };
+  }, []);
+  if (!on) return null;
+  const ask = async () => {
+    try {
+      await rovo.open({
+        type: "forge",
+        agentName: "Detention Clock",
+        agentKey: "detention-clock-agent",
+        prompt: `How much detention exposure does ${issueKey} have, and is it at risk?`,
+      });
+    } catch (e) { /* ignore: the panel keeps working without the chat */ }
+  };
+  return <Button onClick={ask}>Ask the Detention Clock agent</Button>;
+};
+
 const App = () => {
   const [d, setD] = useState(null);
   const [delay, setDelay] = useState("");
@@ -124,6 +148,7 @@ const App = () => {
           <Text key={i}>{ev.at.replace("T", " ").slice(0, 16)} UTC · {ev.type.replace("_", " ")}{ev.minutes ? ` (${ev.minutes} min)` : ""}{ev.source ? ` · ${ev.source.startsWith("user:") ? "logged in Jira" : ev.source}` : ""}</Text>
         ))}
       </Box>
+      <AskAgent issueKey={d.issueKey} />
       <Dispute issueKey={d.issueKey} />
     </Stack>
   );
