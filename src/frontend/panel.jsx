@@ -3,7 +3,7 @@ import ForgeReconciler, {
   Box, Button, Heading, Inline, Label, SectionMessage, Stack, Strong, Text, TextArea, Textfield,
 } from "@forge/react";
 import { invoke } from "@forge/bridge";
-import { StateLozenge, headline } from "./common.jsx";
+import { StateLozenge, headline, nextStep } from "./common.jsx";
 
 const Create = ({ onDone }) => {
   const [f, setF] = useState({ reference: "", carrier: "", appointmentAt: "" });
@@ -15,13 +15,16 @@ const Create = ({ onDone }) => {
   };
   return (
     <Stack space="space.100">
-      <Text>This work item is not tracked as a load yet.</Text>
+      <Text>Track this work item as a freight load, so Detention Clock can time how long the truck waits at your dock and what that costs.</Text>
       <Label labelFor="ref">Load or PO reference</Label>
       <Textfield id="ref" value={f.reference} onChange={set("reference")} />
       <Label labelFor="carrier">Carrier</Label>
       <Textfield id="carrier" value={f.carrier} onChange={set("carrier")} />
-      <Label labelFor="appt">Appointment (ISO time, for example 2026-12-10T08:00:00Z)</Label>
-      <Textfield id="appt" value={f.appointmentAt} onChange={set("appointmentAt")} />
+      <Label labelFor="appt">Appointment time in UTC, for example 2026-12-10T08:00:00Z</Label>
+      <Inline space="space.100">
+        <Textfield id="appt" value={f.appointmentAt} onChange={set("appointmentAt")} />
+        <Button onClick={() => setF({ ...f, appointmentAt: new Date().toISOString().slice(0, 19) + "Z" })}>Use now</Button>
+      </Inline>
       {err ? <SectionMessage appearance="error"><Text>{err}</Text></SectionMessage> : null}
       <Button appearance="primary" onClick={go}>Start tracking</Button>
     </Stack>
@@ -53,6 +56,7 @@ const Dispute = ({ issueKey }) => {
   return (
     <Stack space="space.100">
       <Heading size="small">Check a carrier invoice</Heading>
+      <Text>When the carrier bills detention, enter the amount to see how much the evidence supports. If it is too high, you get a dispute letter.</Text>
       <Inline space="space.100">
         <Textfield placeholder="Invoiced $" value={amount} onChange={(e) => setAmount(e.target.value)} />
         <Textfield placeholder="Billed minutes" value={mins} onChange={(e) => setMins(e.target.value)} />
@@ -96,6 +100,7 @@ const App = () => {
         <StateLozenge state={e.state} />
         <Heading size="medium">{headline(e)}</Heading>
       </Inline>
+      <Text>{nextStep(e)}</Text>
       <Text>
         {e.carrier || "No carrier"} · {e.reference || "no reference"} · on clock {e.elapsed}
         {e.state !== "PENDING" ? ` · ${e.billableMinutes} billable min` : ""}

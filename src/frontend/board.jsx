@@ -89,6 +89,7 @@ const App = () => {
         </SectionMessage>
       ) : null}
       <Heading size="large">Detention exposure: {d.totalExposure}</Heading>
+      <Text>Money your waiting trucks are costing right now, the invoices you are disputing, and what you have won back.</Text>
       <Text>{d.accruingCount} accruing · {d.endingCount} ending within the warning window</Text>
       <Inline space="space.300" shouldWrap>
         <Stack><Text>In dispute</Text><Heading size="medium">{d.openDisputeTotal}</Heading><Text>{d.openDisputeCount} open</Text></Stack>
