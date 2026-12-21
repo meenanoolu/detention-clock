@@ -102,8 +102,8 @@ const App = () => {
       </Inline>
       <Text>{nextStep(e)}</Text>
       <Text>
-        {e.carrier || "No carrier"} · {e.reference || "no reference"} · on clock {e.elapsed}
-        {e.state !== "PENDING" ? ` · ${e.billableMinutes} billable min` : ""}
+        {e.carrier || "No carrier"} · {e.reference || "no reference"}
+        {e.state !== "PENDING" ? ` · on clock ${e.elapsed} · ${e.billableMinutes} billable min` : ""}
       </Text>
       {e.context?.goals?.length ? <Text>Serves goal: {e.context.goals.map((g) => g.name).join(", ")}</Text> : null}
       {e.context?.discussedBy?.length ? <Text>Discussed by: {e.context.discussedBy.map((p) => p.name).join(", ")}</Text> : null}
